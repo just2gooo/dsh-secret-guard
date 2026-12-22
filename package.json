@@ -1,0 +1,12 @@
+{
+  "name": "dsh-secret-guard-workspace",
+  "private": true,
+  "packageManager": "pnpm@10.12.1",
+  "scripts": {
+    "test": "pnpm --dir packages/secret-guard test",
+    "test:coverage": "pnpm --dir packages/secret-guard test:coverage",
+    "typecheck": "pnpm --dir packages/secret-guard typecheck",
+    "build": "pnpm --dir packages/secret-guard build",
+    "check": "pnpm --dir packages/secret-guard check"
+  }
+}

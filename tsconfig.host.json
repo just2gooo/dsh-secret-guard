@@ -1,0 +1,5 @@
+{
+  "extends": "./packages/secret-guard/tsconfig.json",
+  "include": [],
+  "references": [{ "path": "./packages/secret-guard/tsconfig.json" }]
+}

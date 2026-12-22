@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "composite": false
+  },
+  "include": ["src", "tests", "vitest.config.ts", "tsdown.config.ts"]
+}
