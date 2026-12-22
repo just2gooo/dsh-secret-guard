@@ -2,6 +2,28 @@
 
 All notable changes are documented here. The project follows semantic versioning.
 
+## [0.3.7] - 2026-12-22
+
+### Added
+
+- Added a six-column rules table, per-rule and reveal-all original controls, activity comparisons, and clickable session navigation.
+- Added repeated plaintext detection and magpie-style bounded snippets for outbound activity.
+- Added a Chinese root README with a separate English edition.
+
+### Changed
+
+- Replaced the navigation emoji with a DSH-native current-color shield and refined the management layout for narrow windows.
+- Protection counts now reflect actual outbound use rather than local rule operations.
+
+### Fixed
+
+- Discard rules when unsent placeholders are deleted or reference insertion fails, while preserving rules through successful submission.
+- Record composer placeholders that are already redacted when a message is sent.
+
+### Security
+
+- Bound activity snippets to text around protected placeholders and keep original values out of activity metadata.
+
 ## [0.3.6] - 2026-12-22
 
 ### Security

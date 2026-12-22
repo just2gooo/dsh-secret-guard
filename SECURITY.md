@@ -9,7 +9,7 @@ The model provider is outside the trust boundary. Provider-bound content must co
 - Secret values: OS keychain via `@napi-rs/keyring`.
 - Rule metadata: `~/.dsh/secret-guard/metadata.json` by default.
 - Activity metadata: `~/.dsh/secret-guard/activity.json` by default, bounded to 200 records.
-- Activity previews store model-visible redacted text. User-visible plaintext is reconstructed from the keychain on demand.
+- Activity metadata contains model-visible redacted text only. Outbound previews are bounded snippets around protected placeholders; user-visible plaintext is reconstructed from the keychain on demand.
 - Outbound redaction waits for in-flight protections to finish before reading the vault, closing the protect-versus-send race.
 
 Local filesystem access and OS account access remain outside the plugin's protection scope. Anyone with access to the unlocked OS keychain may be able to retrieve the secrets.

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ReferenceInsert, SessionInput, TokenSpan } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import { Button, IconGlobeOutlineRegular, IconShieldOutlineRegular, Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -15,12 +15,44 @@ interface CapturedSelection {
   plaintext: string
 }
 
+interface DraftSecret {
+  id: string
+  token: string
+  seen: boolean
+  submitting: boolean
+}
+
 export function ProtectSelectionButton({ inputActions, useInput, client, insertReference, t }: ProtectSelectionButtonProps) {
   const input = useInput(state => state)
   const [captured, setCaptured] = useState<CapturedSelection | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [hasSelection, setHasSelection] = useState(false)
+  const draftSecrets = useRef(new Map<string, DraftSecret>())
+
+  useEffect(() => {
+    const tokens = new Set(input.occurrences.filter(item => item.source === 'secret-guard').map(item => item.ref))
+    const submitting = input.phase === 'adjudicating' || input.phase === 'submitting' || input.phase === 'sending'
+    for (const [id, secret] of draftSecrets.current) {
+      if (submitting) {
+        secret.submitting = true
+        continue
+      }
+      if (tokens.has(secret.token)) {
+        secret.seen = true
+        secret.submitting = false
+        continue
+      }
+      // A cleared draft after submission is a sent secret, not an abandoned one.
+      if (secret.submitting) {
+        draftSecrets.current.delete(id)
+        continue
+      }
+      if (!secret.seen) continue
+      draftSecrets.current.delete(id)
+      void client.discard(id).catch(() => { setError(t('failed')) })
+    }
+  }, [client, input.occurrences, input.phase, t])
 
   useEffect(() => {
     const update = () => {
@@ -58,9 +90,11 @@ export function ProtectSelectionButton({ inputActions, useInput, client, insertR
         source: 'secret-guard', ref: record.token, label: record.token, clipboardText: record.token,
       }
       if (!insertReference(reference, captured.span)) {
+        await client.discard(record.id)
         setError(t('stale'))
         return
       }
+      draftSecrets.current.set(record.id, { id: record.id, token: record.token, seen: false, submitting: false })
       setCaptured(null)
     } catch {
       setError(t('failed'))

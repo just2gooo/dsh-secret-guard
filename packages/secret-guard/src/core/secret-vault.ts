@@ -51,12 +51,31 @@ export interface SecretActivity {
   scope: SecretScope
   sessionId?: string
   redactedPreview?: string
+  /** Every placeholder protected in this outbound text block. */
+  tokens?: string[]
   createdAt: string
 }
 
 export interface ActivityBackend {
   read(): Promise<SecretActivity[]>
   append(activity: SecretActivity): Promise<void>
+}
+
+const SNIPPET_CONTEXT = 56
+
+/** Match magpie's activity records: only text around protected placeholders. */
+function redactedSnippets(text: string, tokens: readonly string[]): string[] {
+  const snippets: string[] = []
+  for (const token of new Set(tokens)) {
+    if (snippets.some(snippet => snippet.includes(token))) continue
+    const index = text.indexOf(token)
+    if (index < 0) continue
+    const before = Array.from(text.slice(0, index))
+    const after = Array.from(text.slice(index + token.length))
+    const snippet = `${before.length > SNIPPET_CONTEXT ? '…' : ''}${before.slice(-SNIPPET_CONTEXT).join('')}${token}${after.slice(0, SNIPPET_CONTEXT).join('')}${after.length > SNIPPET_CONTEXT ? '…' : ''}`
+    if (!snippets.includes(snippet)) snippets.push(snippet)
+  }
+  return snippets
 }
 
 export class SecretVault {
@@ -120,7 +139,7 @@ export class SecretVault {
       let redactedPreview: string | undefined
       if (previewText !== undefined) {
         try {
-          redactedPreview = await this.#redact(previewText, input.sessionId)
+          redactedPreview = await this.#redact(previewText, input.sessionId, false)
         } catch {
           redactedPreview = undefined
         }
@@ -137,7 +156,7 @@ export class SecretVault {
     return await this.#redact(text, sessionId)
   }
 
-  async #redact(text: string, sessionId: string): Promise<string> {
+  async #redact(text: string, sessionId: string, recordActivity = true): Promise<string> {
     const records = await this.#metadata.read()
     const applicable = records.filter(record => record.scope === 'global' || record.sessionId === sessionId)
     const values = await Promise.all(applicable.map(async record => ({
@@ -149,11 +168,16 @@ export class SecretVault {
     const matched: SecretRecord[] = []
     for (const { record, plaintext } of values) {
       if (plaintext === null) throw new Error(`Secret ${record.id} is unavailable`)
-      const before = result
       result = result.split(plaintext).join(record.token)
-      if (result !== before) matched.push(record)
+      // Composer references already contain the placeholder. They still need an
+      // outbound activity record even when no plaintext replacement was necessary.
+      if (result.includes(record.token)) matched.push(record)
     }
-    for (const record of matched) await this.#recordActivity('redact', record, sessionId, result)
+    if (recordActivity && matched.length > 0) {
+      const tokens = matched.map(record => record.token)
+      const preview = redactedSnippets(result, tokens).join('\n')
+      await this.#recordActivity('redact', matched[0]!, sessionId, preview, tokens)
+    }
     return result
   }
 
@@ -205,7 +229,7 @@ export class SecretVault {
     return await result
   }
 
-  async #recordActivity(type: SecretActivityType, record: SecretRecord, sessionId: string | undefined, redactedPreview?: string): Promise<void> {
+  async #recordActivity(type: SecretActivityType, record: SecretRecord, sessionId: string | undefined, redactedPreview?: string, tokens?: string[]): Promise<void> {
     if (this.#activities === undefined) return
     try {
       await this.#activities.append({
@@ -216,6 +240,7 @@ export class SecretVault {
         scope: record.scope,
         ...(sessionId === undefined ? {} : { sessionId }),
         ...(redactedPreview === undefined ? {} : { redactedPreview }),
+        ...(tokens === undefined ? {} : { tokens }),
         createdAt: new Date().toISOString(),
       })
     } catch {

@@ -1,26 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
-import { Button, IconEyeOffOutlineRegular, IconEyeOutlineRegular, IconShieldOutlineRegular, Tag } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  Button, IconEyeOffOutlineRegular, IconEyeOutlineRegular, IconRefreshOutlineRegular,
+  IconRightUpOutlineRegular, IconShieldOutlineRegular, IconTrashOutlineRegular, Tag,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SecretActivity, SecretComparison, SecretRecord } from '../core/secret-vault.ts'
 import type { SecretGuardManagementClient } from './client.ts'
+import { managementStyles } from './management-styles.ts'
 
 export type SecretManagementPageProps = PropsRuntime<'main'> & PropsLocale<'secretGuard'> & {
   client: SecretGuardManagementClient
+  openSession(sessionId: string): void
 }
 
-const sectionStyle: React.CSSProperties = {
-  border: '1px solid var(--border, #e5e7eb)', borderRadius: 12,
-  background: 'var(--card, #fff)', padding: 16, marginBottom: 16,
-}
-
-function activityLabel(activity: SecretActivity, t: SecretManagementPageProps['t']): string {
-  switch (activity.type) {
-    case 'protect': return t('activityProtect')
-    case 'redact': return t('activityRedact')
-    case 'restore': return t('activityRestore')
-    case 'delete': return t('activityDelete')
-  }
+function activityTokens(activity: SecretActivity): string[] {
+  return activity.tokens ?? [activity.token]
 }
 
 function shortTitle(title: string, limit = 12): string {
@@ -28,7 +23,19 @@ function shortTitle(title: string, limit = 12): string {
   return characters.length > limit ? `${characters.slice(0, limit).join('')}…` : title
 }
 
-export function SecretManagementPage({ client, useSessions, t }: SecretManagementPageProps) {
+function ModelSnippet({ text, tokens }: { text: string; tokens: string[] }) {
+  const present = [...new Set(tokens)].filter(token => text.includes(token)).sort((a, b) => b.length - a.length)
+  if (present.length === 0) return <>{text}</>
+  const escaped = present.map(token => token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  const placeholders = new Set(present)
+  return (
+    <>{text.split(new RegExp(`(${escaped.join('|')})`, 'g')).map((part, index) => placeholders.has(part) ? (
+      <mark key={index} className="sg-placeholder">{part}</mark>
+    ) : part)}</>
+  )
+}
+
+export function SecretManagementPage({ client, openSession, useSessions, t }: SecretManagementPageProps) {
   const summaries = useSessions(state => state.byId)
   const fullSessionTitle = (sessionId: string) => summaries[sessionId as keyof typeof summaries]?.displayTitle
   const sessionLabel = (sessionId: string) => {
@@ -38,22 +45,28 @@ export function SecretManagementPage({ client, useSessions, t }: SecretManagemen
   const [rules, setRules] = useState<SecretRecord[]>([])
   const [activities, setActivities] = useState<SecretActivity[]>([])
   const [revealed, setRevealed] = useState<Record<string, string>>({})
+  const [comparisons, setComparisons] = useState<Record<string, SecretComparison>>({})
+  const [pendingPreviews, setPendingPreviews] = useState<string[]>([])
+  const [revealAllPending, setRevealAllPending] = useState(false)
   const [pendingDelete, setPendingDelete] = useState<string | null>(null)
-  const [comparison, setComparison] = useState<(SecretComparison & { activityId: string }) | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const refreshEpoch = useRef(0)
   const previewEpoch = useRef(0)
 
   async function refresh() {
-    const epoch = ++previewEpoch.current
+    const epoch = ++refreshEpoch.current
+    previewEpoch.current += 1
     try {
       const [nextRules, nextActivities] = await Promise.all([client.list(), client.activities()])
-      if (epoch !== previewEpoch.current) return
+      if (epoch !== refreshEpoch.current) return
       setRules(nextRules)
-      setActivities([...nextActivities].reverse().slice(0, 50))
-      setComparison(null)
+      setActivities(nextActivities)
+      setComparisons({})
+      setPendingPreviews([])
+      setRevealAllPending(false)
       setError(null)
     } catch (cause) {
-      if (epoch === previewEpoch.current) setError(cause instanceof Error ? cause.message : String(cause))
+      if (epoch === refreshEpoch.current) setError(cause instanceof Error ? cause.message : String(cause))
     }
   }
 
@@ -72,116 +85,227 @@ export function SecretManagementPage({ client, useSessions, t }: SecretManagemen
     }
   }
 
+  async function toggleComparison(activity: SecretActivity) {
+    if (comparisons[activity.id] !== undefined) {
+      setComparisons(current => Object.fromEntries(Object.entries(current).filter(([id]) => id !== activity.id)))
+      return
+    }
+    if (pendingPreviews.includes(activity.id)) return
+    const epoch = previewEpoch.current
+    setPendingPreviews(current => [...current, activity.id])
+    try {
+      const value = await client.preview(activity.id)
+      if (epoch === previewEpoch.current) setComparisons(current => ({ ...current, [activity.id]: value }))
+    } catch (cause) {
+      if (epoch === previewEpoch.current) setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      if (epoch === previewEpoch.current) setPendingPreviews(current => current.filter(id => id !== activity.id))
+    }
+  }
+
   async function remove(id: string) {
+    refreshEpoch.current += 1
     previewEpoch.current += 1
-    setComparison(null)
+    setComparisons({})
     try {
       await client.discard(id)
       setRules(current => current.filter(rule => rule.id !== id))
       setRevealed(current => Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)))
       setPendingDelete(null)
-      setActivities(await client.activities().then(items => items.reverse().slice(0, 50)))
+      setActivities(await client.activities())
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     }
   }
 
-  async function toggleComparison(activity: SecretActivity) {
-    const epoch = ++previewEpoch.current
-    if (comparison?.activityId === activity.id) {
-      setComparison(null)
+  const sentActivities = activities
+    .filter(activity => activity.type === 'redact' && activity.redactedPreview)
+    .reverse()
+    .slice(0, 50)
+  const knownTokens = new Set([
+    ...rules.map(rule => rule.token),
+    ...activities.flatMap(activity => activityTokens(activity)),
+  ])
+  const hasOriginals = rules.length > 0 || sentActivities.length > 0
+  const allOriginalsVisible = hasOriginals
+    && rules.every(rule => revealed[rule.id] !== undefined)
+    && sentActivities.every(activity => comparisons[activity.id] !== undefined)
+
+  async function toggleAllOriginals() {
+    if (allOriginalsVisible) {
+      previewEpoch.current += 1
+      setRevealed({})
+      setComparisons({})
+      setPendingPreviews([])
+      setRevealAllPending(false)
+      setError(null)
       return
     }
-    try {
-      const value = await client.preview(activity.id)
-      if (epoch === previewEpoch.current) setComparison({ activityId: activity.id, ...value })
-    } catch (cause) {
-      if (epoch === previewEpoch.current) setError(cause instanceof Error ? cause.message : String(cause))
-    }
+    const epoch = ++previewEpoch.current
+    setRevealAllPending(true)
+    setError(null)
+    const [ruleResults, activityResults] = await Promise.all([
+      Promise.allSettled(rules.map(async rule => ({ id: rule.id, value: await client.reveal(rule.id) }))),
+      Promise.allSettled(sentActivities.map(async activity => ({ id: activity.id, value: await client.preview(activity.id) }))),
+    ])
+    if (epoch !== previewEpoch.current) return
+    setRevealed(current => {
+      const next = { ...current }
+      for (const result of ruleResults) if (result.status === 'fulfilled') next[result.value.id] = result.value.value
+      return next
+    })
+    setComparisons(current => {
+      const next = { ...current }
+      for (const result of activityResults) if (result.status === 'fulfilled') next[result.value.id] = result.value.value
+      return next
+    })
+    const failed = [...ruleResults, ...activityResults].find(result => result.status === 'rejected')
+    setError(failed?.status === 'rejected' ? String(failed.reason) : null)
+    setPendingPreviews([])
+    setRevealAllPending(false)
   }
 
   return (
-    <main style={{ maxWidth: 960, padding: 24, overflow: 'auto' }}>
-      <header style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
+    <main className="secret-guard-management">
+      <style>{managementStyles}</style>
+      <header className="sg-header">
         <div>
-          <h1 style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 22, margin: 0 }}><IconShieldOutlineRegular size={22} /> {t('management')}</h1>
-          <p style={{ opacity: 0.65, margin: '6px 0 0' }}>{t('managementHint')}</p>
+          <h1 className="sg-title"><IconShieldOutlineRegular size={22} />{t('management')}</h1>
+          <p className="sg-subtitle">{t('managementHint')}</p>
         </div>
-        <Button size="sm" variant="outline" onClick={() => void refresh()}>{t('refresh')}</Button>
+        <div className="sg-header-actions">
+          <Button
+            size="sm" variant="outline"
+            disabled={!hasOriginals || revealAllPending}
+            icon={allOriginalsVisible ? <IconEyeOffOutlineRegular size={15} /> : <IconEyeOutlineRegular size={15} />}
+            onClick={() => void toggleAllOriginals()}
+          >
+            {revealAllPending ? t('loading') : allOriginalsVisible ? t('hideAll') : t('revealAll')}
+          </Button>
+          <Button size="sm" variant="outline" icon={<IconRefreshOutlineRegular size={15} />} onClick={() => void refresh()}>{t('refresh')}</Button>
+        </div>
       </header>
-      {error !== null && <div role="alert" style={{ color: '#c33', marginBottom: 12 }}>{error}</div>}
+      {error !== null && <div role="alert" className="sg-error">{error}</div>}
 
-      <section style={sectionStyle}>
-        <h2 style={{ fontSize: 16, marginTop: 0 }}>{t('rules')} · {rules.length}</h2>
-        {rules.length === 0 && <p style={{ opacity: 0.6 }}>{t('empty')}</p>}
-        {rules.map(rule => (
-          <article key={rule.id} style={{ padding: '12px 0', borderTop: '1px solid var(--border, #e5e7eb)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <strong>{rule.alias === 'Protected secret' ? '秘密' : rule.alias}</strong>
-              <span title={rule.sessionId ? fullSessionTitle(rule.sessionId) : undefined}><Tag tone={rule.scope === 'global' ? 'info' : 'neutral'}>{rule.scope === 'global' ? t('global') : rule.sessionId ? sessionLabel(rule.sessionId) : t('session')}</Tag></span>
-              <code style={{ opacity: 0.65 }}>{rule.token}</code>
-              <span style={{ flex: 1 }} />
-              <Button
-                size="sm" variant="ghost"
-                icon={revealed[rule.id] === undefined ? <IconEyeOutlineRegular size={15} /> : <IconEyeOffOutlineRegular size={15} />}
-                aria-label={revealed[rule.id] === undefined ? t('reveal') : t('hide')}
-                onClick={() => void toggle(rule)}
-              >
-                {revealed[rule.id] === undefined ? t('reveal') : t('hide')}
-              </Button>
-              {pendingDelete !== rule.id ? (
-                <Button size="sm" variant="ghost" onClick={() => setPendingDelete(rule.id)}>{t('delete')}</Button>
-              ) : (
-                <>
-                  <Button size="sm" variant="primary" onClick={() => void remove(rule.id)}>{t('confirmDelete')}</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setPendingDelete(null)}>{t('cancel')}</Button>
-                </>
-              )}
+      <section className="sg-section">
+        <div className="sg-section-heading"><h2>{t('rules')}</h2><span className="sg-count-badge">{rules.length}</span></div>
+        <div className="sg-card">
+          {rules.length === 0 ? <p className="sg-empty">{t('empty')}</p> : (
+            <div className="sg-table-scroll">
+              <table className="sg-rule-table" aria-label={t('rules')}>
+                <thead>
+                  <tr>
+                    <th>{t('original')}</th>
+                    <th>{t('placeholder')}</th>
+                    <th>{t('scope')}</th>
+                    <th>{t('createdAt')}</th>
+                    <th>{t('protectionCount')}</th>
+                    <th>{t('actions')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rules.map(rule => {
+                    const original = revealed[rule.id]
+                    const protectionCount = activities.filter(activity => activity.type === 'redact' && activityTokens(activity).includes(rule.token)).length
+                    return (
+                      <tr key={rule.id}>
+                        <td>
+                          {original === undefined ? (
+                            <span className="sg-original-value sg-original-placeholder">••••••••</span>
+                          ) : (
+                            <code className="sg-original-value">{original}</code>
+                          )}
+                        </td>
+                        <td><code className="sg-token">{rule.token}</code></td>
+                        <td>
+                          {rule.scope === 'global' ? (
+                            <Tag tone="info">{t('global')}</Tag>
+                          ) : rule.sessionId !== undefined ? (
+                            <Button
+                              size="sm" variant="ghost" className="sg-session-button sg-clickable"
+                              icon={<IconRightUpOutlineRegular size={13} />}
+                              title={fullSessionTitle(rule.sessionId) ?? rule.sessionId}
+                              aria-label={`${t('openSession')} ${sessionLabel(rule.sessionId)}`}
+                              onClick={() => { openSession(rule.sessionId!) }}
+                            >
+                              {sessionLabel(rule.sessionId)}
+                            </Button>
+                          ) : <Tag tone="neutral">{t('session')}</Tag>}
+                        </td>
+                        <td className="sg-time-cell"><time dateTime={rule.createdAt}>{new Date(rule.createdAt).toLocaleString()}</time></td>
+                        <td className="sg-count-cell">{t('redactionCount', { count: protectionCount })}</td>
+                        <td className="sg-actions-cell">
+                          <div className="sg-rule-actions">
+                            <Button
+                              size="sm" variant="ghost"
+                              icon={original === undefined ? <IconEyeOutlineRegular size={15} /> : <IconEyeOffOutlineRegular size={15} />}
+                              aria-label={original === undefined ? t('reveal') : t('hide')}
+                              onClick={() => void toggle(rule)}
+                            >
+                              {original === undefined ? t('reveal') : t('hide')}
+                            </Button>
+                            {pendingDelete !== rule.id ? (
+                              <Button
+                                size="sm" variant="ghost" className="sg-delete-button"
+                                icon={<IconTrashOutlineRegular size={15} />}
+                                aria-label={t('delete')} title={t('delete')}
+                                onClick={() => setPendingDelete(rule.id)}
+                              />
+                            ) : (
+                              <>
+                                <Button size="sm" variant="primary" onClick={() => void remove(rule.id)}>{t('confirmDelete')}</Button>
+                                <Button size="sm" variant="ghost" onClick={() => setPendingDelete(null)}>{t('cancel')}</Button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
             </div>
-            {revealed[rule.id] !== undefined && (
-              <div style={{ marginTop: 10, padding: 10, borderRadius: 8, background: 'color-mix(in srgb, var(--dsh-alias-state-business-primary, #4176e6) 8%, transparent)' }}>
-                🔑 {revealed[rule.id]}
-              </div>
-            )}
-            <div style={{ fontSize: 12, opacity: 0.55, marginTop: 6 }}>
-              {rule.sessionId ? `${sessionLabel(rule.sessionId)} · ` : ''}{t('redactionCount', { count: activities.filter(activity => (activity.type === 'redact' || activity.type === 'protect') && activity.token === rule.token).length })} · {new Date(rule.createdAt).toLocaleString()}
-            </div>
-          </article>
-        ))}
+          )}
+        </div>
       </section>
 
-      <section style={sectionStyle}>
-        <h2 style={{ fontSize: 16, marginTop: 0 }}>{t('activity')}</h2>
-        {activities.length === 0 && <p style={{ opacity: 0.6 }}>{t('empty')}</p>}
-        {activities.map(activity => (
-          <article key={activity.id} style={{ padding: '10px 0', borderTop: '1px solid var(--border, #e5e7eb)' }}>
-            <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-              <span>{activity.type === 'delete' ? '🗑' : activity.type === 'restore' ? '👁' : '✓'}</span>
-              <span>{activityLabel(activity, t)}</span>
-              <code style={{ opacity: 0.6 }}>{activity.token}</code>
-              <span title={activity.sessionId ? fullSessionTitle(activity.sessionId) : undefined}><Tag tone={activity.scope === 'global' ? 'info' : 'neutral'}>{activity.scope === 'global' ? t('global') : activity.sessionId ? sessionLabel(activity.sessionId) : t('session')}</Tag></span>
-              <span style={{ flex: 1 }} />
-              {activity.redactedPreview !== undefined && (
-                <Button size="sm" variant="outline" onClick={() => void toggleComparison(activity)}>
-                  {comparison?.activityId === activity.id ? t('hideComparison') : t('compare')}
-                </Button>
-              )}
-              <time style={{ fontSize: 12, opacity: 0.55 }}>{new Date(activity.createdAt).toLocaleString()}</time>
-            </div>
-            {comparison?.activityId === activity.id && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', gap: 12, marginTop: 12 }}>
-                <section style={{ padding: 12, borderRadius: 10, border: '1px solid var(--border,#e5e7eb)' }}>
-                  <h3 style={{ margin: '0 0 8px', fontSize: 13 }}>👤 {t('userView')}</h3>
-                  <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', font: 'inherit' }}>{comparison.userText}</pre>
-                </section>
-                <section style={{ padding: 12, borderRadius: 10, border: '1px solid color-mix(in srgb,var(--dsh-alias-state-business-primary,#4176e6) 28%,transparent)', background: 'color-mix(in srgb,var(--dsh-alias-state-business-primary,#4176e6) 6%,transparent)' }}>
-                  <h3 style={{ margin: '0 0 8px', fontSize: 13 }}>🤖 {t('modelView')}</h3>
-                  <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word', font: 'inherit' }}>{comparison.modelText}</pre>
-                </section>
-              </div>
-            )}
-          </article>
-        ))}
+      <section className="sg-section">
+        <div className="sg-section-heading"><h2>{t('activity')}</h2></div>
+        <div className="sg-card">
+          {sentActivities.length === 0 && <p className="sg-empty">{t('emptyActivity')}</p>}
+          {sentActivities.map(activity => {
+            const comparison = comparisons[activity.id]
+            return (
+              <article key={activity.id} className="sg-activity">
+                <div className="sg-activity-header">
+                  <span className="sg-activity-title"><IconShieldOutlineRegular size={14} />{t('activityRedact')}</span>
+                  <time className="sg-activity-time" dateTime={activity.createdAt}>{new Date(activity.createdAt).toLocaleString()}</time>
+                  <Button
+                    size="sm" variant="ghost" className="sg-activity-action sg-clickable"
+                    disabled={pendingPreviews.includes(activity.id) || revealAllPending}
+                    onClick={() => void toggleComparison(activity)}
+                  >
+                    {pendingPreviews.includes(activity.id) ? t('loading') : comparison === undefined ? t('compare') : t('hideComparison')}
+                  </Button>
+                </div>
+                {comparison === undefined ? (
+                  <pre className="sg-snippet"><ModelSnippet text={activity.redactedPreview!} tokens={[...knownTokens]} /></pre>
+                ) : (
+                  <div className="sg-comparison">
+                    <section className="sg-comparison-card">
+                      <h3>{t('userView')}</h3>
+                      <pre className="sg-snippet">{comparison.userText}</pre>
+                    </section>
+                    <section className="sg-comparison-card model">
+                      <h3>{t('modelView')}</h3>
+                      <pre className="sg-snippet"><ModelSnippet text={comparison.modelText} tokens={[...knownTokens]} /></pre>
+                    </section>
+                  </div>
+                )}
+              </article>
+            )
+          })}
+        </div>
       </section>
     </main>
   )

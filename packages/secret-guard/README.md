@@ -8,9 +8,10 @@ DeepSeek Harness 的手动秘密保护插件。把输入框中选中的文本保
 - 新占位符为 `⟦S_xxxxxxxx⟧`，并继续兼容旧的 `⟦DSH_SECRET_…⟧`。
 - 输入框和历史消息都显示模型实际收到的短 token；点击整颗彩色 chip 显示原文，再次点击恢复占位符。
 - 输入框使用 DSH 原生原子引用 chip，本地预览关闭后立即清除明文。
-- 管理页显示真实会话名称，长名称自动截断。
-- 活动记录支持展开「你看到的文本 / 模型收到的文本」双栏对比；日志只保存脱敏文本，用户原文按需从钥匙串恢复。
-- 原子 chip 插入失败时保留秘密，避免快速发送与自动删除之间形成泄露窗口；可在管理页手动处理。
+- 管理页以表格展示原文、占位符、作用域、创建时间、保护次数和操作；支持单条或一键显示/隐藏全部原文。
+- 会话级规则显示会话名称，点击后通过 DSH 原生导航直接打开对应会话；全局规则单独标识。
+- 最近活动参考 magpie：只展示实际发送给模型的脱敏片段，保留占位符前后各 56 个字符并高亮占位符；可展开「你看到的文本 / 模型收到的文本」对比，本地查看和删除不产生展示记录。
+- 删除未发送的占位符，或原子 chip 插入失败时，自动清理对应秘密；发送成功后保留规则供后续恢复。
 - 会话秘密只能由所属会话恢复；全局秘密可跨会话脱敏和恢复。
 - 秘密值进入 `@napi-rs/keyring`；`metadata.json` 只保存占位符、别名、作用域和时间。
 - 非文本内容块保持原样。
@@ -31,13 +32,13 @@ pnpm --filter dsh-secret-guard pack --pack-destination dist
 把 `<profile>` 换成实际使用的 DSH Profile，把包路径换成 `pnpm pack` 生成的文件：
 
 ```bash
-dsh plugin --profile <profile> add /absolute/path/dsh-secret-guard-0.3.6.tgz
+dsh plugin --profile <profile> add /absolute/path/dsh-secret-guard-0.3.7.tgz
 ```
 
 没有全局 `dsh` 命令时：
 
 ```bash
-pnpm dlx @deepseek-ai/dsh@0.3.0-rc.4 plugin --profile <profile> add /absolute/path/dsh-secret-guard-0.3.6.tgz
+pnpm dlx @deepseek-ai/dsh@0.3.0-rc.4 plugin --profile <profile> add /absolute/path/dsh-secret-guard-0.3.7.tgz
 ```
 
 安装后重启对应 DSH 应用。

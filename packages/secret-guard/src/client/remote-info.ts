@@ -27,6 +27,7 @@ const secretActivity = () => z.object({
   scope: z.enum(['session', 'global']),
   sessionId: z.string().optional(),
   redactedPreview: z.string().optional(),
+  tokens: z.array(z.string()).optional(),
   createdAt: z.string(),
 })
 

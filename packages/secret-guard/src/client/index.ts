@@ -10,6 +10,7 @@ import type { ChatFileMentions, TurnTailOwnerProps } from '@deepseek-ai/dsh-clie
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
+import { IconShieldOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
 import { sessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import type {} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
@@ -26,8 +27,12 @@ import { en, NS, zh } from './locales.ts'
 
 export const inject = ['remote']
 
-function SecretManagementIcon() {
-  return createElement('span', { 'aria-hidden': 'true' }, '🔒')
+function SecretManagementIcon({ size = 16 }: { size?: number }) {
+  return createElement(IconShieldOutlineRegular, { size })
+}
+
+interface WorkspaceNavigation {
+  openSession(sessionId: string): void
 }
 
 function registerUi(ctx: Context): void {
@@ -74,7 +79,13 @@ function registerUi(ctx: Context): void {
   }, SecretManagementIcon), 'secret-guard: navigation')
   ctx.effect(() => ctx.slots.register({
     name: 'main', key: 'secret-guard', locale: NS,
-    inject: () => ({ client: createRemoteSecretGuardClient(ctx, 'management') }),
+    inject: () => {
+      const workspace = ctx.get('uiWorkspace') as WorkspaceNavigation
+      return {
+        client: createRemoteSecretGuardClient(ctx, 'management'),
+        openSession: (sessionId: string) => { workspace.openSession(sessionId) },
+      }
+    },
   }, SecretManagementPage), 'secret-guard: management page')
 }
 

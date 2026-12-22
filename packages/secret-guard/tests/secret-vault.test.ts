@@ -65,6 +65,31 @@ describe('SecretVault', () => {
     expect(JSON.stringify(activities)).not.toContain('activity-value')
   })
 
+  it('records composer placeholders only when sent, with bounded snippets for every protected token', async () => {
+    const { secrets, metadata } = memoryBackends()
+    const activities: SecretActivity[] = []
+    const vault = new SecretVault({
+      secrets, metadata,
+      activities: { read: async () => activities, append: async activity => { activities.push(activity) } },
+    })
+    const first = await vault.protect({ plaintext: 'first-secret', scope: 'session', sessionId: 'session-a' })
+    const second = await vault.protect({ plaintext: 'second-secret', scope: 'session', sessionId: 'session-a' })
+    expect(activities.filter(activity => activity.type === 'redact')).toHaveLength(0)
+
+    const outbound = `${'before '.repeat(30)}${first.token} and ${second.token}${' after'.repeat(30)}`
+    expect(await vault.redact(outbound, 'session-a')).toBe(outbound)
+
+    const sent = activities.filter(activity => activity.type === 'redact')
+    expect(sent).toHaveLength(1)
+    expect(new Set(sent[0]?.tokens)).toEqual(new Set([first.token, second.token]))
+    expect(sent[0]?.redactedPreview).toContain(first.token)
+    expect(sent[0]?.redactedPreview).toContain(second.token)
+    expect(sent[0]?.redactedPreview).toContain('…')
+    expect(sent[0]?.redactedPreview!.length).toBeLessThan(outbound.length)
+    expect(JSON.stringify(activities)).not.toContain('first-secret')
+    expect(JSON.stringify(activities)).not.toContain('second-secret')
+  })
+
   it('stores only redacted previews and reconstructs the user view on demand', async () => {
     const { secrets, metadata } = memoryBackends()
     const activities: SecretActivity[] = []
