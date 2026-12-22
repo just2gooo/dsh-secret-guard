@@ -4,6 +4,12 @@
 
 DSH Secret Guard 是一个用于 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 Host + Client 插件，让你可以手动选择敏感文本，在内容发送给模型供应商之前替换为安全的占位符。
 
+## 使用示例
+
+![选区脱敏、选择作用域、发送占位符并查看活动对比的操作示例](docs/assets/secret-guard-demo.gif)
+
+> 演示使用虚拟密码，依次展示选区脱敏、作用域选择、消息发送、规则管理和原文对比。
+
 ## 为什么需要它
 
 自动秘密检测可能遗漏自定义格式，也可能误伤普通文本。Secret Guard 把选择权交给用户：由你决定哪段内容需要保护、规则在哪几个会话中生效，并可以直接检查模型实际收到的文本。

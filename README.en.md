@@ -4,6 +4,12 @@
 
 DSH Secret Guard is a Host + Client plugin for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) that lets you explicitly protect sensitive text before it reaches a model provider.
 
+## Usage demo
+
+![Selecting text, choosing a protection scope, sending a placeholder, and comparing activity text](docs/assets/secret-guard-demo.gif)
+
+> The demo uses a synthetic value to show selection-based redaction, scope selection, sending, rule management, and original/model text comparison.
+
 ## Why
 
 Automatic secret detectors miss custom formats and can redact the wrong text. Secret Guard puts the decision in your hands: select exactly what should be protected, choose its scope, and inspect the model-visible result.
