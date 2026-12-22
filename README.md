@@ -70,4 +70,4 @@ pnpm build
 
 ## 许可证
 
-[MIT](LICENSE)
+本项目采用 source-available 的 [MITNC-1.0](LICENSE)，许可证说明请参阅 [the-shop/mitnc](https://github.com/the-shop/mitnc)。

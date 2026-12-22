@@ -70,4 +70,4 @@ The package lives in [`packages/secret-guard`](packages/secret-guard). See [CONT
 
 ## License
 
-[MIT](LICENSE)
+This project is available under the source-available [MITNC-1.0](LICENSE). See [the-shop/mitnc](https://github.com/the-shop/mitnc) for license details.

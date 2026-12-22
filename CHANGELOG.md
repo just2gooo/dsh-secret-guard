@@ -2,6 +2,12 @@
 
 All notable changes are documented here. The project follows semantic versioning.
 
+## [Unreleased]
+
+### Changed
+
+- Switched the project and packaged plugin to the source-available MITNC-1.0 license while preserving third-party MIT notices.
+
 ## [0.3.7] - 2026-12-22
 
 ### Added
